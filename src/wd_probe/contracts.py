@@ -286,6 +286,42 @@ class WifiFrameStat(BaseModel):
     # consumer can never lose the caveat by reading the row in isolation.
     rate_metrics_valid: bool = True
 
+    # ── Rate, PHY and BSS accounting (added 21 Oct 2026) ────────────────
+    #
+    # Why airtime and not frame counts: a frame sent at 1 Mbps occupies the
+    # channel roughly twenty times longer than the same frame at 24 Mbps.
+    # Counting frames therefore understates the cost of legacy traffic by
+    # an order of magnitude. These values come from wlan_radio.duration —
+    # measured per frame by the dissector, not modelled from the rate.
+    #
+    # Note what is NOT here: any notion of which rates are "too low". That
+    # is an opinion, and opinions live in the findings engine on the
+    # server. This file reports facts only.
+    airtime_us_beacon: int = 0
+    airtime_us_by_rate: dict[str, int] = Field(default_factory=dict)   # "1" -> us
+    frames_by_phy: dict[str, int] = Field(default_factory=dict)        # "802.11b" -> n
+    distinct_bssids: int = 0
+
+    # Honesty flag (ADR-25 / ADR-29 lineage). MCS indices exist only for
+    # 802.11n and later. False means this capture carried no MCS data at
+    # all — which may be because the air was pure legacy, or because the
+    # adapter does not populate the field. The two are indistinguishable
+    # from here, so a rule that needs MCS must report "unavailable" rather
+    # than "no problem".
+    mcs_info_available: bool = False
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def beacon_airtime_pct(self) -> float | None:
+        """Share of this second's airtime spent on beacons.
+
+        None when rate metrics are suppressed — on a hopping capture the
+        denominator is a random sample of time, so the ratio is noise.
+        """
+        if not self.rate_metrics_valid or self.airtime_us == 0:
+            return None
+        return round(100.0 * self.airtime_us_beacon / self.airtime_us, 2)
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def retry_pct(self) -> float | None:

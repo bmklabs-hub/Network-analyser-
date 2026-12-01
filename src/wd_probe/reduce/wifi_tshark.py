@@ -49,7 +49,29 @@ FIELDS = [
     "radiotap.dbm_antsignal",
     "radiotap.channel.freq",
     "wlan_radio.duration",
+    "wlan_radio.phy",
+    "wlan_radio.data_rate",
+    "radiotap.mcs.index",
 ]
+
+# Wireshark's PHY enumeration, mapped ONLY where we have verified the value
+# against a real capture. Verified 21 Oct 2026 against
+# tests/fixtures/real_wifi_locked_ch6.pcap:
+#
+#     tshark -r <pcap> -Y "wlan_radio.phy==4" -V | grep -i "PHY type"
+#       -> PHY type: 802.11b (HR/DSSS) (4)
+#     tshark -r <pcap> -Y "wlan_radio.phy==6" -V | grep -i "PHY type"
+#       -> PHY type: 802.11g (ERP) (6)
+#
+# Unverified numbers deliberately fall through to "phy-<n>" rather than a
+# guessed label. A wrong PHY name in a customer report is worse than an
+# opaque one, and "phy-7" in the output is a visible prompt to go and
+# confirm what 7 is before naming it. Add entries here only after running
+# the command above against a capture that contains them.
+PHY_NAMES: dict[int, str] = {
+    4: "802.11b",   # verified
+    6: "802.11g",   # verified
+}
 
 # A genuinely locked capture reports ONE frequency. Two is tolerable — some
 # drivers report primary and centre frequency on 40 MHz. More than that and
@@ -92,6 +114,19 @@ def _to_bool(raw: str) -> bool:
     return raw.strip().lower() in {"1", "true"}
 
 
+def _to_float(raw: str) -> float | None:
+    try:
+        return float(raw)
+    except (ValueError, TypeError):
+        return None
+
+
+def _phy_name(phy: int | None) -> str:
+    if phy is None:
+        return "unknown"
+    return PHY_NAMES.get(phy, f"phy-{phy}")
+
+
 class _Bucket:
     """Mutable accumulator for one second of frames."""
 
@@ -99,6 +134,7 @@ class _Bucket:
         "frames", "retry", "mgmt", "ctrl", "data", "unparseable", "beacon",
         "deauth", "disassoc", "probe_req", "airtime_us", "bytes_total",
         "rssis", "stations", "freqs",
+        "bssids", "airtime_beacon", "airtime_by_rate", "phys", "mcs_seen",
     )
 
     def __init__(self) -> None:
@@ -117,6 +153,11 @@ class _Bucket:
         self.rssis: list[int] = []
         self.stations: set[str] = set()
         self.freqs: list[int] = []
+        self.bssids: set[str] = set()
+        self.airtime_beacon = 0
+        self.airtime_by_rate: dict[str, int] = {}
+        self.phys: dict[str, int] = {}
+        self.mcs_seen = False
 
 
 class _StationBucket:
@@ -186,7 +227,8 @@ class WifiTsharkReducer:
 
         for cols in self._run_tshark(pcap):
             (t_raw, len_raw, type_raw, sub_raw, retry_raw,
-             ta_raw, _bssid_raw, rssi_raw, freq_raw, dur_raw) = cols[:10]
+             ta_raw, bssid_raw, rssi_raw, freq_raw, dur_raw,
+             phy_raw, rate_raw, mcs_raw) = cols[:13]
 
             try:
                 ts = float(t_raw)
@@ -203,6 +245,8 @@ class WifiTsharkReducer:
             freq = _to_int(freq_raw)
             dur = _to_int(dur_raw) or 0
             is_retry = _to_bool(retry_raw)
+            phy = _to_int(phy_raw)
+            rate = _to_float(rate_raw)
 
             b.frames += 1
             b.bytes_total += flen
@@ -218,10 +262,27 @@ class WifiTsharkReducer:
                 b.freqs.append(freq)
                 observed_freqs.add(freq)
 
+            # PHY mix, rate-weighted airtime, and how many BSSs share the air.
+            pname = _phy_name(phy)
+            b.phys[pname] = b.phys.get(pname, 0) + 1
+            if rate is not None:
+                key = f"{rate:g}"
+                b.airtime_by_rate[key] = b.airtime_by_rate.get(key, 0) + dur
+            if mcs_raw.strip():
+                b.mcs_seen = True
+            if bssid_raw:
+                # Hashed like station MACs. A BSSID is not anonymous — public
+                # wardriving databases map BSSIDs to street addresses, so an
+                # un-hashed one in an uploaded sample would carry the
+                # customer's physical location off site. We only need the
+                # COUNT of distinct BSSs, so the hash costs us nothing.
+                b.bssids.add(_hash_mac(bssid_raw, self.mac_salt))
+
             if ftype == TYPE_MGMT:
                 b.mgmt += 1
                 if fsub == SUB_BEACON:
                     b.beacon += 1
+                    b.airtime_beacon += dur
                 elif fsub == SUB_DEAUTH:
                     b.deauth += 1
                 elif fsub == SUB_DISASSOC:
@@ -312,6 +373,11 @@ class WifiTsharkReducer:
                 rssi_max_dbm=max(b.rssis) if b.rssis else None,
                 rssi_mean_dbm=round(statistics.fmean(b.rssis), 1) if b.rssis else None,
                 rate_metrics_valid=valid,
+                airtime_us_beacon=b.airtime_beacon,
+                airtime_us_by_rate=dict(b.airtime_by_rate),
+                frames_by_phy=dict(b.phys),
+                distinct_bssids=len(b.bssids),
+                mcs_info_available=b.mcs_seen,
             )
             yield Envelope(
                 session_id=session.id,

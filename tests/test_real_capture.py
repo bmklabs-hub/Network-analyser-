@@ -231,3 +231,108 @@ def test_malformed_frames_are_counted_not_silently_dropped(locked):
         p = e.payload
         assert (p["frames_mgmt"] + p["frames_ctrl"] + p["frames_data"]
                 + p["frames_unparseable"]) == p["frames_total"]
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Rate, PHY and BSS accounting — added 21 Oct 2026.
+#
+# Bug #6, found by looking rather than assuming.
+#
+# "The RTL8821AU reports no MCS rates" sat in the status document for over a
+# week as a suspected hardware limitation. It was not. The reducer never
+# asked tshark for any rate field, and it extracted wlan.bssid on every
+# frame and threw it away. The capture is pure 802.11b/g, so there was never
+# an MCS index to report — the adapter was never at fault and neither was
+# the air.
+#
+# The lesson is the project's own rule, applied to itself: never record an
+# inference as a measurement.
+# ═════════════════════════════════════════════════════════════════════════════
+
+
+@pytest.mark.skipif(not LOCKED_FIXTURE.exists(), reason="locked fixture absent")
+def test_phy_mix_accounts_for_every_frame(locked):
+    """EXACT — the committed fixture pins these forever.
+
+    Verified by hand on 21 Oct 2026:
+        tshark -r <pcap> -T fields -e wlan_radio.phy | sort | uniq -c
+              2        <- the two unparseable frames
+           3518  4     -> PHY type: 802.11b (HR/DSSS) (4)
+           1107  6     -> PHY type: 802.11g (ERP) (6)
+    """
+    mix: dict[str, int] = {}
+    for e in locked["frame"]:
+        for name, n in e.payload["frames_by_phy"].items():
+            mix[name] = mix.get(name, 0) + n
+
+    assert mix == {"802.11b": 3518, "802.11g": 1107, "unknown": 2}
+    assert sum(mix.values()) == sum(e.payload["frames_total"] for e in locked["frame"])
+
+
+@pytest.mark.skipif(not LOCKED_FIXTURE.exists(), reason="locked fixture absent")
+def test_absent_mcs_is_recorded_not_assumed(locked):
+    """The flag that separates "nothing wrong" from "I could not look".
+
+    MCS indices exist only for 802.11n and later. This capture is pure
+    b/g, so the field is legitimately empty. A findings rule that needs
+    MCS must read this and report UNAVAILABLE — exactly as the deauth rule
+    must when 802.11w PMF is in use. A tool that reports a clean bill of
+    health for something it could not observe is worse than no tool.
+    """
+    assert all(e.payload["mcs_info_available"] is False for e in locked["frame"])
+
+
+@pytest.mark.skipif(not LOCKED_FIXTURE.exists(), reason="locked fixture absent")
+def test_airtime_parts_never_exceed_the_whole(locked):
+    """Invariant, not a pinned value.
+
+    Airtime comes from wlan_radio.duration, which Wireshark computes and
+    may refine between releases — so absolute microseconds are BOUNDED,
+    never EXACT. What must always hold is that the parts do not exceed the
+    whole. Frames with no reported rate are counted in the total but land
+    in no rate bucket, so this is <=, not ==.
+    """
+    for e in locked["frame"]:
+        p = e.payload
+        assert sum(p["airtime_us_by_rate"].values()) <= p["airtime_us"]
+        assert p["airtime_us_beacon"] <= p["airtime_us"]
+
+
+@pytest.mark.skipif(not LOCKED_FIXTURE.exists(), reason="locked fixture absent")
+def test_this_capture_is_dominated_by_1mbps_beacons(locked):
+    """BOUNDED — the condition this fixture turns out to demonstrate.
+
+    Eleven BSSs share channel 6 and every one of them beacons at 1 Mbps. A
+    1 Mbps frame holds the channel roughly twenty times longer than the
+    same frame at 24 Mbps, so a modest share of the FRAMES is the
+    overwhelming share of the AIRTIME.
+
+    Measured 21 Oct 2026: 95.3% of airtime at 1 Mbps, 80.0% on beacons.
+    Bounds are wide because the dissector's duration model may change; the
+    shape of the result must not.
+    """
+    total = sum(e.payload["airtime_us"] for e in locked["frame"])
+    beacon = sum(e.payload["airtime_us_beacon"] for e in locked["frame"])
+    slow = sum(e.payload["airtime_us_by_rate"].get("1", 0) for e in locked["frame"])
+
+    assert total > 0
+    assert 0.70 <= beacon / total <= 0.90, "beacons should dominate this capture"
+    assert 0.90 <= slow / total <= 1.00, "1 Mbps should dominate this capture"
+
+
+@pytest.mark.skipif(not LOCKED_FIXTURE.exists(), reason="locked fixture absent")
+def test_bssids_are_counted_but_never_published_raw(locked):
+    """Co-channel findings need to know how many BSSs share the air.
+
+    Only the COUNT leaves the probe. A BSSID is not anonymous: public
+    wardriving databases map BSSIDs to street addresses, so an un-hashed
+    one in an uploaded sample would carry the customer's physical location
+    off site along with the diagnostics.
+    """
+    import re
+
+    assert max(e.payload["distinct_bssids"] for e in locked["frame"]) == 11
+
+    blob = json.dumps([e.payload for e in locked["frame"]])
+    assert not re.search(r"\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b", blob, re.I), \
+        "a raw MAC/BSSID reached a payload"
