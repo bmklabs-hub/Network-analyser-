@@ -8,9 +8,9 @@
 | Physical check | Sometimes |
 | Device actions | with approval (port bounce) |
 | Status | draft |
-| Version | 0.2 |
+| Version | 0.3 |
 | Last changed | 2026-12-06 |
-| Related rules | IF-13 |
+| Related rules | IF-13, IF-16 |
 
 > Common data checks: see [`../_common-guards.md`](../_common-guards.md).
 > Items marked *(Claude's view)* are suggestions, not decisions.
@@ -49,6 +49,7 @@ is on, but no traffic flows.
 | 3 | 802.1X / NAC blocking the port | Auth state = unauthorized; RADIUS reject logs | Port in open / no-auth mode |
 | 4 | Port security violation (restrict mode) | Violation counter rising | Counter zero |
 | 5 | NIC has link but sends nothing | No LLDP, no MAC | LLDP present |
+| 6 | Far end expects a LAG / LACP, this port is not in one (see IF-16) | LLDP says neighbour is aggregating; only LACP hello frames received | LLDP says not aggregating |
 
 ## Prediction
 
@@ -70,3 +71,4 @@ Sometimes — console to the device.
 |---|---|---|---|
 | 0.1 | 2026-12-06 | Split from `architecture/rules.md` | Claude (draft) |
 | 0.2 | 2026-12-06 | Port bounce / reboot marked as approval-only actions (owner's D3) | Owner decision, written by Claude |
+| 0.3 | 2026-12-10 | Added cause 6: LAG mismatch, links to new IF-16 | Claude (draft) |

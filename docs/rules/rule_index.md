@@ -1,6 +1,6 @@
 # Rule Index — Network Analyser
 
-**Last updated:** 2026-12-06
+**Last updated:** 2026-12-10
 **Owner:** Murali Krishna
 
 This is the **single list of every rule**, grouped by family. Each rule has
@@ -32,7 +32,7 @@ Shared files:
 
 | Prefix | Family | Folder | Rules | Status |
 |---|---|---|---|---|
-| `IF` | Interface (Layer 1 / port) | `interface/` | 15 | draft |
+| `IF` | Interface (Layer 1 / port) | `interface/` | 16 | draft |
 | `L2` | Layer 2 (STP, MAC, VLAN, loops) | `layer2/` | 0 | planned |
 | `NS` | Network services (ARP, DHCP, DNS) | `services/` | 0 | planned |
 | `L3` | Layer 3 (routing, gateway, MTU) | `layer3/` | 0 | planned |
@@ -63,11 +63,13 @@ Shared files:
 | [IF-13](interface/IF-13-if_poe_fault.md) | `if_poe_fault` | PoE power denied or overloaded | warn / critical | medium | Sometimes | draft |
 | [IF-14](interface/IF-14-if_bcast_mcast_storm.md) | `if_bcast_mcast_storm` | Broadcast / multicast storm on a port | critical | medium | No | draft |
 | [IF-15](interface/IF-15-if_up_no_mac.md) | `if_up_no_mac` | Port up, but no MAC learned | warn | none | Sometimes | draft |
+| [IF-16](interface/IF-16-if_lag_mismatch.md) | `if_lag_mismatch` | One end uses a LAG / LACP, the other doesn't — link up, no traffic | warn / critical | none (found in minutes) | No | draft |
 
 **Related rules (one predicts another):**
 - IF-06 (CRC) and IF-10 (optic power) are early warnings for IF-02 (flapping) and IF-05 (downgrade).
 - IF-13 (PoE) and IF-15 (no MAC) together explain many "devices did not come back after power restore" cases.
 - IF-14 (storm) often comes with an L2 loop rule (planned).
+- IF-15 (no MAC) is often the first visible sign of IF-16 (LAG mismatch). IF-16 explains *why*.
 
 ---
 
