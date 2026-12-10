@@ -37,6 +37,7 @@ because both homes were editable and neither declared itself the source. See
 | `docs/architecture/` | `architecture/` — ADR log, design snapshots, requirements |
 | `docs/ops/` | `ops/` — status, runbooks, deployment guides |
 | `docs/team/` | `team/` — onboarding |
+| `docs/rules/` | `rules/` — rule catalog, one file per rule; start at `rules/rule_index.md` |
 | `docs/code/` | `code/` — frozen phase readmes |
 
 ## How to refresh
