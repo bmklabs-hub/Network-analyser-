@@ -9,7 +9,7 @@
 | Run mode | background *(Claude's view; D2 still open)* |
 | Device actions | suggest only — fixing it is a config change (see ADR-54, proposed) |
 | Status | draft |
-| Version | 0.1 |
+| Version | 0.2 |
 | Last changed | 2026-12-10 |
 | Related rules | IF-01, IF-04, IF-15 |
 
@@ -48,7 +48,7 @@ find by hand.
 
 | Data | Source | Why |
 |---|---|---|
-| Neighbour says "I am aggregating" | LLDP-EXT-DOT3-MIB `lldpXdot3RemLinkAggStatus`, `lldpXdot3RemLinkAggPortId` | **Strongest evidence.** The far end announces it is in a LAG. |
+| Neighbour says "I am aggregating" | LLDP-EXT-DOT3-MIB `lldpXdot3RemLinkAggStatus` / `…PortId`, **or** LLDP-EXT-DOT1-V2-MIB `lldpV2Xdot1RemLinkAggStatus` / `…PortId` | Strong evidence **when present**. The far end announces it is in a LAG. See "When is this evidence available?" below. |
 | Local port: in a LAG or not | IF-MIB `ifStackTable`; IEEE8023-LAG-MIB `dot3adAggPortAttachedAggID` | Is this port a member of any port-channel? |
 | Local LACP state, if the port *is* in a LAG | IEEE8023-LAG-MIB `dot3adAggPortActorOperState`, `dot3adAggPortPartnerOperSystemID` | Partner ID = 0 means "nobody answering". |
 | MAC learned from the neighbour | BRIDGE-MIB / Q-BRIDGE-MIB per port | No MAC learned = no real traffic (links to IF-15). |
@@ -60,6 +60,40 @@ find by hand.
 If the far end does not send LLDP (some firewalls have it off by default), NA
 cannot see the first row. Then the rule reports a **weaker** finding and
 suggests the capture. It must say so; it must not guess.
+
+### When is the "neighbour is aggregating" evidence available?
+
+NA **never polls the far-end device**. It reads **our own switch's LLDP
+neighbour table**, which the switch fills from the LLDP frames it receives.
+SNMP counters on the far end don't matter, and neither does whether SNMP is on there.
+
+All three must be true:
+
+| # | Condition | If missing |
+|---|---|---|
+| 1 | Far end **sends LLDP** on that port | No neighbour entry at all |
+| 2 | Far end **includes the Link Aggregation TLV** in its LLDP frames. This is optional. Many devices send it by default, but it can be turned off, and some devices never send it. | Neighbour entry exists, but no aggregation info |
+| 3 | **Our switch exposes it over SNMP** | Visible only in the CLI (`show lldp neighbors detail`) |
+
+**Two places in the MIB** (the vendor pack checks both):
+
+| Standard | TLV | MIB object |
+|---|---|---|
+| Older (802.1AB-2005) | 802.3 TLV, OUI `00-12-0F` | LLDP-EXT-DOT3-MIB `lldpXdot3RemLinkAggStatus`, `lldpXdot3RemLinkAggPortId` |
+| Newer (802.1AB-2009 onward) | moved to 802.1 TLV, OUI `00-80-C2`, subtype 7 | LLDP-EXT-DOT1-V2-MIB `lldpV2Xdot1RemLinkAggStatus`, `lldpV2Xdot1RemLinkAggPortId` |
+
+**How to read it:** the status is a small bitmap — *capable* and *currently
+aggregating*. Port ID = the far end's LAG (port-channel) number, or 0 when
+not aggregating. "Capable" alone means nothing. Only "currently
+aggregating" is evidence for this rule.
+
+**Honest limit:** a far end with LACP set but **no partner** may report
+"not aggregating", because its LAG is not up yet — which is exactly the field
+case. Whether a device reports *configured* or *active* differs by vendor.
+The vendor pack must record this, and the lab must test it with a real
+firewall. Until it is tested, the rule treats "no MAC learned + only small
+regular multicast + nothing else" as the main evidence, and LLDP as
+supporting evidence when present.
 
 ## Trigger
 
@@ -120,3 +154,4 @@ NA recommends these steps. It does not change the config itself (ADR-54, propose
 | Version | Date | Change | By |
 |---|---|---|---|
 | 0.1 | 2026-12-10 | First draft, from the owner's field case (firewall LAG, switch plain port) | Claude (draft) |
+| 0.2 | 2026-12-10 | Added when LLDP aggregation info is available (3 conditions), the newer 802.1 MIB location, and the "configured vs active" limit. LLDP is now supporting evidence until lab-tested | Owner's question, written by Claude |
