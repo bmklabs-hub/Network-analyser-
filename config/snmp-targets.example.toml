@@ -1,0 +1,28 @@
+# SNMP targets for `wd-probe snmp poll` (ADR-65).
+#
+# Copy to ~/.wd-probe/snmp-targets.toml and edit.
+# Keys are NEVER written here. Each *_env line names an environment variable
+# that holds the key. Set them before polling, for example in ~/.zshrc:
+#
+#   export NA_SNMP_LAB_AUTH='your-auth-password'
+#   export NA_SNMP_LAB_PRIV='your-priv-password'
+#
+# The loader refuses a file that contains auth_key, priv_key or community.
+
+[defaults]
+poll_interval_s = 60     # ADR-65. Minimum 10.
+timeout_s = 5
+retries = 2
+max_repetitions = 25
+site_id = "lab"
+
+[[target]]
+name = "lab-sw1"
+host = "192.168.40.2"            # change to your lab switch
+port = 161
+version = "v3"                   # only v3 is supported
+username = "na-ro"               # read-only SNMPv3 user on the switch
+auth_protocol = "sha256"         # sha | sha224 | sha256 | sha384 | sha512
+priv_protocol = "aes128"         # aes128 | aes192 | aes256
+auth_key_env = "NA_SNMP_LAB_AUTH"
+priv_key_env = "NA_SNMP_LAB_PRIV"

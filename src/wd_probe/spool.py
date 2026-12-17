@@ -161,6 +161,16 @@ class Spool:
             q = ("SELECT * FROM sample WHERE session_id=? ORDER BY ts", (session_id,))
         yield from self.conn.execute(*q)
 
+    def latest(self, sample_types: Iterable[SampleType], limit: int = 100) -> list[sqlite3.Row]:
+        """Newest samples of the given types, across all sessions (ADR-65 `snmp show`)."""
+        types = [t.value for t in sample_types]
+        marks = ",".join("?" * len(types))
+        return self.conn.execute(
+            f"SELECT * FROM sample WHERE sample_type IN ({marks}) "
+            "ORDER BY ts DESC LIMIT ?",
+            (*types, limit),
+        ).fetchall()
+
     def stats(self) -> dict[str, int]:
         row = self.conn.execute(
             """SELECT COUNT(*) AS total,

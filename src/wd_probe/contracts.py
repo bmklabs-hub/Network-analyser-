@@ -47,6 +47,9 @@ class CaptureKind(str, Enum):
     ERSPAN = "erspan"
     TAP = "tap"
     INLINE = "inline"
+    # ADR-65: a poller asking a device about itself. It sees what the device
+    # reports, not traffic on the wire — counters, states, tables.
+    SNMP_POLL = "snmp_poll"
 
 
 class WirelessMode(str, Enum):
@@ -85,6 +88,10 @@ class SampleType(str, Enum):
     SSL = "ssl"
     DHCP = "dhcp"
     WEIRD = "weird"
+
+    # device polling (ADR-65) — implemented
+    IF_SAMPLE = "if_sample"                  # one interface, one poll interval
+    SNMP_DEVICE_POLL = "snmp_device_poll"    # one device, one poll: reachable?
 
     # domain-neutral
     SESSION_QUALITY = "session_quality"

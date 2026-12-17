@@ -29,6 +29,11 @@ from wd_probe.upload import Uploader, UploadError
 app = typer.Typer(add_completion=False, help="WiFi-Diagnose probe — capture and reduce.")
 console = Console()
 
+# ADR-65: `wd-probe snmp check | poll | show`
+from wd_probe.snmp_cli import snmp_app  # noqa: E402
+
+app.add_typer(snmp_app, name="snmp")
+
 DEFAULT_SPOOL = "~/.wd-probe/spool.db"
 DEFAULT_CAPDIR = "~/.wd-probe/captures"
 
